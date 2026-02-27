@@ -1,0 +1,143 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Serverless Image Processing Application
+
+Globals:
+  Function:
+    Runtime: python3.10
+    Timeout: 15
+    MemorySize: 256
+
+Resources:
+
+  #########################################
+  # S3 BUCKETS
+  #########################################
+
+  UploadBucket:
+    Type: AWS::S3::Bucket
+
+  ProcessedBucket:
+    Type: AWS::S3::Bucket
+
+  #########################################
+  # DYNAMODB TABLE
+  #########################################
+
+  ImageMetadataTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: image-metadata
+      AttributeDefinitions:
+        - AttributeName: image_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: image_id
+          KeyType: HASH
+      BillingMode: PAY_PER_REQUEST
+
+  #########################################
+  # API GATEWAY
+  #########################################
+
+  ImageApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Cors:
+        AllowMethods: "'POST,OPTIONS'"
+        AllowHeaders: "'Content-Type'"
+        AllowOrigin: "'*'"
+
+  #########################################
+  # UPLOAD LAMBDA
+  #########################################
+
+  UploadFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/upload-function/
+      Handler: app.lambda_handler
+      Environment:
+        Variables:
+          UPLOAD_BUCKET: !Ref UploadBucket
+      Policies:
+        - S3WritePolicy:
+            BucketName: !Ref UploadBucket
+      Events:
+        UploadApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ImageApi
+            Path: /upload
+            Method: POST
+
+  #########################################
+  # PROCESSOR LAMBDA
+  #########################################
+
+  ProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/processor-function/
+      Handler: app.lambda_handler
+      Environment:
+        Variables:
+          OUTPUT_BUCKET: !Ref ProcessedBucket
+          TABLE_NAME: !Ref ImageMetadataTable
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref UploadBucket
+        - S3WritePolicy:
+            BucketName: !Ref ProcessedBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ImageMetadataTable
+
+  #########################################
+  # S3 → LAMBDA PERMISSION
+  #########################################
+
+  ProcessorPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ProcessorFunction
+      Principal: s3.amazonaws.com
+      SourceArn: !GetAtt UploadBucket.Arn
+
+  #########################################
+  # S3 BUCKET NOTIFICATION
+  #########################################
+
+  UploadBucketNotification:
+    Type: AWS::S3::BucketNotification
+    Properties:
+      Bucket: !Ref UploadBucket
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: s3:ObjectCreated:*
+            Function: !GetAtt ProcessorFunction.Arn
+    DependsOn:
+      - ProcessorPermission
+
+#########################################
+# OUTPUTS
+#########################################
+
+Outputs:
+
+  ApiEndpoint:
+    Description: API Gateway endpoint URL
+    Value: !Sub "https://${ImageApi}.execute-api.${AWS::Region}.amazonaws.com/prod/upload"
+
+  UploadBucketName:
+    Description: Upload bucket name
+    Value: !Ref UploadBucket
+
+  ProcessedBucketName:
+    Description: Processed bucket name
+    Value: !Ref ProcessedBucket
+
+  DynamoDBTableName:
+    Description: DynamoDB table name
+    Value: !Ref ImageMetadataTable

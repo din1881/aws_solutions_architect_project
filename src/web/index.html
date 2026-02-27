@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>AWS Serverless Image Upload</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #1e3c72, #2a5298);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: white;
+        }
+
+        .card {
+            background: white;
+            color: #333;
+            padding: 40px;
+            border-radius: 12px;
+            width: 400px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+
+        h1 {
+            margin-bottom: 10px;
+        }
+
+        p {
+            color: #666;
+            font-size: 14px;
+            margin-bottom: 20px;
+        }
+
+        input[type="file"] {
+            margin: 15px 0;
+        }
+
+        button {
+            background-color: #2a5298;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        button:hover {
+            background-color: #1e3c72;
+        }
+
+        .status {
+            margin-top: 20px;
+            font-size: 14px;
+        }
+
+        .success {
+            color: green;
+        }
+
+        .error {
+            color: red;
+        }
+
+        img {
+            margin-top: 15px;
+            max-width: 100%;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h1>Serverless Image Upload</h1>
+    <p>Upload an image to AWS using API Gateway & Lambda</p>
+
+    <input type="file" id="imageInput" />
+    <br>
+    <button onclick="uploadImage()">Upload Image</button>
+
+    <div class="status" id="status"></div>
+    <img id="preview" />
+</div>
+
+<script>
+    async function uploadImage() {
+        const file = document.getElementById('imageInput').files[0];
+        const statusDiv = document.getElementById('status');
+        const preview = document.getElementById('preview');
+
+        if (!file) {
+            statusDiv.innerHTML = "<span class='error'>Please select an image.</span>";
+            return;
+        }
+
+        statusDiv.innerHTML = "Uploading...";
+        preview.src = "";
+
+        const reader = new FileReader();
+
+        reader.onload = async function() {
+            const base64Image = reader.result.split(',')[1];
+
+            try {
+                const response = await fetch(
+                    "https://s5ftat9v11.execute-api.us-east-2.amazonaws.com/prod/upload",
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({ image: base64Image })
+                    }
+                );
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    statusDiv.innerHTML = "<span class='success'>Upload successful! Image ID: " + data.image_id + "</span>";
+                    preview.src = reader.result;
+                } else {
+                    statusDiv.innerHTML = "<span class='error'>" + data.error + "</span>";
+                }
+
+            } catch (error) {
+                statusDiv.innerHTML = "<span class='error'>Error connecting to API</span>";
+            }
+        };
+
+        reader.readAsDataURL(file);
+    }
+</script>
+
+</body>
+</html>
